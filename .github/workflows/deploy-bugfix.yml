@@ -1,17 +1,23 @@
 name: deploy-bugfix
 on:
   workflow_dispatch:
-  push:
-    paths: ['birthday-card-maker-site.zip']
 permissions:
   contents: write
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Deploy bugfix site
+      - name: Deploy bugfix site sparse
         run: |
+          set -e
+          git clone --filter=blob:none --depth=1 --sparse --branch main "https://x-access-token:${GH_TOKEN}@github.com/huain12/birthday-card-maker.git" repo
+          cd repo
+          ls -la | head -n 100
+          test -f birthday-card-maker-site.zip
+          test -f google23948f65908bc3e6.html
+          test -f BingSiteAuth.xml
           python3 - << 'PY'
           import zipfile,os,re,shutil,pathlib
           root=pathlib.Path('.')
@@ -80,7 +86,16 @@ jobs:
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git status --short | head -n 300
-          git commit -m "Deploy Birthday Card Maker bugfix (210 files, ads re-applied)" || echo "no changes"
-          git push
+          export GIT_INDEX_FILE=/tmp/newindex
+          rm -f "$GIT_INDEX_FILE"
+          git read-tree --empty
+          for f in google23948f65908bc3e6.html BingSiteAuth.xml .github/workflows/deploy-bugfix.yml; do sha=$(git rev-parse "HEAD:$f"); git update-index --add --cacheinfo 100644 "$sha" "$f"; done
+          find . -type f -not -path './.git/*' -not -path './.github/*' ! -name 'google23948f65908bc3e6.html' ! -name 'BingSiteAuth.xml' -print0 | sort -z | while IFS= read -r -d '' f; do rel=${f#./}; sha=$(git hash-object -w "$f"); git update-index --add --cacheinfo 100644 "$sha" "$rel"; done
+          echo "new index files:"
+          git ls-files | wc -l
+          git ls-files | head -n 250
+          tree=$(git write-tree)
+          echo "tree $tree"
+          commit=$(git commit-tree "$tree" -p HEAD -m "Deploy Birthday Card Maker bugfix (210 files, ads re-applied)")
+          echo "commit $commit"
+          git push origin "$commit:refs/heads/main"
