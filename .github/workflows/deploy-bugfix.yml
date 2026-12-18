@@ -9,93 +9,45 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Deploy bugfix site sparse
+      - name: Move ad code into placeholders
         run: |
           set -e
-          git clone --filter=blob:none --depth=1 --sparse --branch main "https://x-access-token:${GH_TOKEN}@github.com/huain12/birthday-card-maker.git" repo
+          git clone --depth=1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/huain12/birthday-card-maker.git" repo
           cd repo
-          ls -la | head -n 100
-          test -f birthday-card-maker-site.zip
-          test -f google23948f65908bc3e6.html
-          test -f BingSiteAuth.xml
           python3 - << 'PY'
-          import zipfile,os,re,shutil,pathlib
+          import re,pathlib
           root=pathlib.Path('.')
-          keep=['google23948f65908bc3e6.html','BingSiteAuth.xml']
-          saved={k:(root/k).read_bytes() for k in keep if (root/k).exists()}
-          print('preserved',list(saved))
-          assert len(saved)==2, saved
-          z=zipfile.ZipFile('birthday-card-maker-site.zip')
-          names=[n for n in z.namelist() if not n.endswith('/') and '__MACOSX' not in n]
-          print('zip files',len(names))
-          print(names[:30])
-          tmp=pathlib.Path('/tmp/new'); shutil.rmtree(tmp,ignore_errors=True); tmp.mkdir(parents=True); z.extractall(tmp)
-          src=tmp
-          if not (src/'index.html').exists():
-              subs=[p for p in tmp.iterdir() if p.is_dir()]
-              if len(subs)==1 and (subs[0]/'index.html').exists(): src=subs[0]
-          print('src',src,'index',(src/'index.html').exists())
-          assert (src/'index.html').exists()
-          files=[p for p in src.rglob('*') if p.is_file() and '__MACOSX' not in p.as_posix()]
-          print('extracted files',len(files))
-          def snip(slot,key,w,h):
-              return '<div class="ad-slot" data-ad-slot="'+slot+'"><script>atOptions={\'key\':\''+key+'\',\'format\':\'iframe\',\'height\':'+str(h)+',\'width\':'+str(w)+',\'params\':{}};</script><script data-cfasync="false" src="https://bauval.org/22/'+key+'"></script></div>'
-          ads={'header':snip('header','6755d3ffc65410494851128eed08e20b',728,90),'maker':snip('maker','be7ffe4332e1e87ba5976d1004d75a06',300,250),'footer':snip('footer','1433c0808a7e61ecb870334b3aca63a9',160,300)}
-          for p in list(root.iterdir()):
-              if p.name in ('.git','.github','birthday-card-maker-site.zip'): continue
-              shutil.rmtree(p) if p.is_dir() else p.unlink()
-          for p in files:
-              rel=p.relative_to(src); dest=root/rel; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(p,dest)
-          for k,v in saved.items(): (root/k).write_bytes(v)
-          langs={'ur','hi','ar','es','fr','de','it','pt','nl','bn'}
-          counts={'header':0,'maker':0,'footer':0,'pages':0,'homepages':0}
+          moved={'header':0,'maker':0,'footer':0}
+          removed={'header':0,'maker':0,'footer':0}
+          keys={'header':'6755d3ffc65410494851128eed08e20b','maker':'be7ffe4332e1e87ba5976d1004d75a06','footer':'1433c0808a7e61ecb870334b3aca63a9'}
           for p in sorted(root.rglob('*.html')):
               rel=p.relative_to(root).as_posix()
-              if rel in keep or rel.startswith('.github/'): continue
-              t=p.read_text(encoding='utf-8',errors='ignore'); orig=t; counts['pages']+=1
-              parts=rel.split('/')
-              is_home=(rel=='index.html') or (len(parts)==2 and parts[0] in langs and parts[1]=='index.html')
-              if is_home: counts['homepages']+=1
-              slots=['header','footer']+(['maker'] if is_home else [])
-              for slot in slots:
-                  key=re.search(r"'key':'([a-f0-9]+)'",ads[slot]).group(1)
-                  if key in t:
-                      counts[slot]+=1; continue
-                  pat=re.compile(r'<div class="ad-slot" data-ad-slot="'+slot+r'"[^>]*>\s*(?:<!--.*?-->)?\s*</div>',re.S)
-                  if pat.search(t):
-                      t=pat.sub(lambda m: ads[slot],t,count=1)
-                  elif slot=='header':
-                      t=re.sub(r'(</nav>)',lambda m:m.group(1)+ads[slot],t,count=1) if '</nav>' in t else re.sub(r'(<body[^>]*>)',lambda m:m.group(1)+ads[slot],t,count=1)
-                  elif slot=='footer':
-                      t=t.replace('</footer>',ads[slot]+'</footer>',1) if '</footer>' in t else t.replace('</body>',ads[slot]+'</body>',1)
-                  elif slot=='maker':
-                      t=t.replace('</main>',ads[slot]+'</main>',1) if '</main>' in t else t.replace('</body>',ads[slot]+'</body>',1)
-                  if key in t: counts[slot]+=1
+              if rel.startswith('.github/'): continue
+              t=p.read_text(encoding='utf-8',errors='ignore'); orig=t
+              for slot in ('header','maker','footer'):
+                  snip_pat=re.compile(r'<div class="ad-slot" data-ad-slot="'+slot+r'"><script>atOptions=.*?</script><script[^>]*></script></div>',re.S)
+                  ph_pat=re.compile(r'<div class="ad-slot" data-ad-slot="'+slot+r'"[^>]*>\s*Advertisement\s*</div>')
+                  sm=snip_pat.search(t); pm=ph_pat.search(t)
+                  if sm and pm:
+                      snip=sm.group(0)
+                      t=snip_pat.sub('',t,count=1)
+                      t=ph_pat.sub(lambda m: snip,t,count=1)
+                      moved[slot]+=1
+                  elif pm:
+                      t=ph_pat.sub('',t,count=1); removed[slot]+=1
               if t!=orig: p.write_text(t,encoding='utf-8')
-          print('counts',counts)
-          fav=root/'favicon.ico'
-          print('favicon exists',fav.exists(),fav.stat().st_size if fav.exists() else None)
-          ur=root/'ur/index.html'
-          print('ur exists',ur.exists(),len(ur.read_text(encoding='utf-8',errors='ignore')) if ur.exists() else 0)
-          demo=0
-          for p in root.rglob('*'):
-              if p.is_file() and p.suffix in ('.html','.js','.txt','.xml'):
-                  if 'support@birthdaycardmaker.example' in p.read_text(encoding='utf-8',errors='ignore'): demo+=1
-          print('demo email files',demo)
-          os.remove('birthday-card-maker-site.zip')
+          print('moved into placeholder',moved)
+          print('removed orphan placeholder',removed)
+          for slot,key in keys.items():
+              n=sum(1 for p in root.rglob('*.html') if key in p.read_text(encoding='utf-8',errors='ignore'))
+              print(slot,'pages with key',n)
+          ph=sum(p.read_text(encoding='utf-8',errors='ignore').count('>Advertisement</div>') for p in root.rglob('*.html'))
+          print('remaining Advertisement placeholders',ph)
+          print('total files',sum(1 for p in root.rglob('*') if p.is_file() and '.git' not in p.parts))
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          export GIT_INDEX_FILE=/tmp/newindex
-          rm -f "$GIT_INDEX_FILE"
-          git read-tree --empty
-          for f in google23948f65908bc3e6.html BingSiteAuth.xml .github/workflows/deploy-bugfix.yml; do sha=$(git rev-parse "HEAD:$f"); git update-index --add --cacheinfo 100644 "$sha" "$f"; done
-          find . -type f -not -path './.git/*' -not -path './.github/*' ! -name 'google23948f65908bc3e6.html' ! -name 'BingSiteAuth.xml' -print0 | sort -z | while IFS= read -r -d '' f; do rel=${f#./}; sha=$(git hash-object -w "$f"); git update-index --add --cacheinfo 100644 "$sha" "$rel"; done
-          echo "new index files:"
-          git ls-files | wc -l
-          git ls-files | head -n 250
-          tree=$(git write-tree)
-          echo "tree $tree"
-          commit=$(git commit-tree "$tree" -p HEAD -m "Deploy Birthday Card Maker bugfix (210 files, ads re-applied)")
-          echo "commit $commit"
-          git push origin "$commit:refs/heads/main"
+          git add -A
+          git status --short | head -n 50
+          git commit -m "Move Adsterra code into ad placeholders" || echo "no changes"
+          git push origin main
