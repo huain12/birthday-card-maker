@@ -1,0 +1,86 @@
+name: deploy-bugfix
+on:
+  workflow_dispatch:
+  push:
+    paths: ['birthday-card-maker-site.zip']
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy bugfix site
+        run: |
+          python3 - << 'PY'
+          import zipfile,os,re,shutil,pathlib
+          root=pathlib.Path('.')
+          keep=['google23948f65908bc3e6.html','BingSiteAuth.xml']
+          saved={k:(root/k).read_bytes() for k in keep if (root/k).exists()}
+          print('preserved',list(saved))
+          assert len(saved)==2, saved
+          z=zipfile.ZipFile('birthday-card-maker-site.zip')
+          names=[n for n in z.namelist() if not n.endswith('/') and '__MACOSX' not in n]
+          print('zip files',len(names))
+          print(names[:30])
+          tmp=pathlib.Path('/tmp/new'); shutil.rmtree(tmp,ignore_errors=True); tmp.mkdir(parents=True); z.extractall(tmp)
+          src=tmp
+          if not (src/'index.html').exists():
+              subs=[p for p in tmp.iterdir() if p.is_dir()]
+              if len(subs)==1 and (subs[0]/'index.html').exists(): src=subs[0]
+          print('src',src,'index',(src/'index.html').exists())
+          assert (src/'index.html').exists()
+          files=[p for p in src.rglob('*') if p.is_file() and '__MACOSX' not in p.as_posix()]
+          print('extracted files',len(files))
+          def snip(slot,key,w,h):
+              return '<div class="ad-slot" data-ad-slot="'+slot+'"><script>atOptions={\'key\':\''+key+'\',\'format\':\'iframe\',\'height\':'+str(h)+',\'width\':'+str(w)+',\'params\':{}};</script><script data-cfasync="false" src="https://bauval.org/22/'+key+'"></script></div>'
+          ads={'header':snip('header','6755d3ffc65410494851128eed08e20b',728,90),'maker':snip('maker','be7ffe4332e1e87ba5976d1004d75a06',300,250),'footer':snip('footer','1433c0808a7e61ecb870334b3aca63a9',160,300)}
+          for p in list(root.iterdir()):
+              if p.name in ('.git','.github','birthday-card-maker-site.zip'): continue
+              shutil.rmtree(p) if p.is_dir() else p.unlink()
+          for p in files:
+              rel=p.relative_to(src); dest=root/rel; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(p,dest)
+          for k,v in saved.items(): (root/k).write_bytes(v)
+          langs={'ur','hi','ar','es','fr','de','it','pt','nl','bn'}
+          counts={'header':0,'maker':0,'footer':0,'pages':0,'homepages':0}
+          for p in sorted(root.rglob('*.html')):
+              rel=p.relative_to(root).as_posix()
+              if rel in keep or rel.startswith('.github/'): continue
+              t=p.read_text(encoding='utf-8',errors='ignore'); orig=t; counts['pages']+=1
+              parts=rel.split('/')
+              is_home=(rel=='index.html') or (len(parts)==2 and parts[0] in langs and parts[1]=='index.html')
+              if is_home: counts['homepages']+=1
+              slots=['header','footer']+(['maker'] if is_home else [])
+              for slot in slots:
+                  key=re.search(r"'key':'([a-f0-9]+)'",ads[slot]).group(1)
+                  if key in t:
+                      counts[slot]+=1; continue
+                  pat=re.compile(r'<div class="ad-slot" data-ad-slot="'+slot+r'"[^>]*>\s*(?:<!--.*?-->)?\s*</div>',re.S)
+                  if pat.search(t):
+                      t=pat.sub(lambda m: ads[slot],t,count=1)
+                  elif slot=='header':
+                      t=re.sub(r'(</nav>)',lambda m:m.group(1)+ads[slot],t,count=1) if '</nav>' in t else re.sub(r'(<body[^>]*>)',lambda m:m.group(1)+ads[slot],t,count=1)
+                  elif slot=='footer':
+                      t=t.replace('</footer>',ads[slot]+'</footer>',1) if '</footer>' in t else t.replace('</body>',ads[slot]+'</body>',1)
+                  elif slot=='maker':
+                      t=t.replace('</main>',ads[slot]+'</main>',1) if '</main>' in t else t.replace('</body>',ads[slot]+'</body>',1)
+                  if key in t: counts[slot]+=1
+              if t!=orig: p.write_text(t,encoding='utf-8')
+          print('counts',counts)
+          fav=root/'favicon.ico'
+          print('favicon exists',fav.exists(),fav.stat().st_size if fav.exists() else None)
+          ur=root/'ur/index.html'
+          print('ur exists',ur.exists(),len(ur.read_text(encoding='utf-8',errors='ignore')) if ur.exists() else 0)
+          demo=0
+          for p in root.rglob('*'):
+              if p.is_file() and p.suffix in ('.html','.js','.txt','.xml'):
+                  if 'support@birthdaycardmaker.example' in p.read_text(encoding='utf-8',errors='ignore'): demo+=1
+          print('demo email files',demo)
+          os.remove('birthday-card-maker-site.zip')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short | head -n 300
+          git commit -m "Deploy Birthday Card Maker bugfix (210 files, ads re-applied)" || echo "no changes"
+          git push
