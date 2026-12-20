@@ -207,4 +207,4 @@ document.addEventListener('DOMContentLoaded',function(){
 });
 })();
 
-(function(){try{var cs=document.currentScript;var src=cs&&cs.src?cs.src.replace(/i18n\.js(\?.*)?$/,'ads.js'):'ads.js';var s=document.createElement('script');s.src=src;s.defer=true;document.head.appendChild(s);}catch(e){}})();
+(function(){try{var cs=document.currentScript;var src=cs&&cs.src?cs.src.replace(/i18n\.js(\?.*)?$/,'ads.js?v=3'):'ads.js';var s=document.createElement('script');s.src=src;s.defer=true;document.head.appendChild(s);}catch(e){}})();
