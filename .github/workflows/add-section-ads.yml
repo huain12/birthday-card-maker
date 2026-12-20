@@ -1,0 +1,38 @@
+name: Add section ads to all pages
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  add-ads:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Include ads.js on every page
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          changed = 0
+          total = 0
+          for p in pathlib.Path('.').rglob('*.html'):
+              if '.git' in p.parts or p.name.startswith('google'):
+                  continue
+              total += 1
+              s = p.read_text(encoding='utf-8', errors='ignore')
+              if 'ads.js' in s or '</body>' not in s:
+                  continue
+              depth = len(p.parts) - 1
+              src = '../' * depth + 'ads.js'
+              tag = '<script src="' + src + '" defer></script>'
+              s = s.replace('</body>', tag + '</body>', 1)
+              p.write_text(s, encoding='utf-8')
+              changed += 1
+          print(f'pages={total} changed={changed}')
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Add section ads to every page and language page"
+          git push
