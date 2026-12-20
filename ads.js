@@ -11,7 +11,7 @@ function makeUnit(){var key=KEYS[n++%KEYS.length];var slot=document.createElemen
 function nearAd(el,dir){var s=dir<0?el.previousElementSibling:el.nextElementSibling;while(s&&s.nodeType!==1)s=dir<0?s.previousSibling:s.nextSibling;return !!(s&&s.classList&&s.classList.contains('ad-slot'));}
 function run(){
  var main=document.querySelector('main')||document.body;
- var heads=Array.prototype.slice.call(main.querySelectorAll('h2.sec'));
+ var heads=Array.prototype.slice.call(main.querySelectorAll('h2'));
  if(heads.length>1){heads.slice(1).forEach(function(h){if(!nearAd(h,-1))h.parentNode.insertBefore(makeUnit(),h);});
   var foot=document.querySelector('footer');
   if(foot&&!nearAd(foot,-1))foot.parentNode.insertBefore(makeUnit(),foot);
