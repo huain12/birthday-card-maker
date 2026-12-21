@@ -3,51 +3,82 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: deploy-bugfix
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Move ad code into placeholders
+      - name: Extract zip and restore Adsterra ads
         run: |
           set -e
           git clone --depth=1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/huain12/birthday-card-maker.git" repo
           cd repo
+          test -f birthday-card-maker-site.zip
+          mkdir -p /tmp/keep /tmp/site
+          for f in google*.html BingSiteAuth.xml ads.js; do [ -f "$f" ] && cp "$f" /tmp/keep/ || true; done
+          cp -a .github /tmp/keep/github
+          ls -la /tmp/keep
+          unzip -q -o birthday-card-maker-site.zip -d /tmp/site
+          echo "zip top level:"; ls -la /tmp/site | head -n 80
+          SRC=/tmp/site
+          if [ ! -f "$SRC/index.html" ]; then d=$(find /tmp/site -maxdepth 3 -name index.html | head -n 1); test -n "$d"; SRC=$(dirname "$d"); fi
+          echo "SRC=$SRC"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name birthday-card-maker-site.zip -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          rm -f birthday-card-maker-site.zip
+          rm -rf .github; cp -a /tmp/keep/github .github
+          for f in /tmp/keep/google*.html /tmp/keep/BingSiteAuth.xml /tmp/keep/ads.js; do [ -f "$f" ] && cp "$f" . || true; done
+          ls -la google*.html BingSiteAuth.xml ads.js
           python3 - << 'PY'
           import re,pathlib
           root=pathlib.Path('.')
-          moved={'header':0,'maker':0,'footer':0}
-          removed={'header':0,'maker':0,'footer':0}
-          keys={'header':'6755d3ffc65410494851128eed08e20b','maker':'be7ffe4332e1e87ba5976d1004d75a06','footer':'1433c0808a7e61ecb870334b3aca63a9'}
+          keys={'header':'6755d3ffc65410494851128eed08e20b','maker':'be7ffe4332e1e87ba5976d1004d75a06','footer':'1433c0808a7e61ecb870334b3ac4d1ba'}
+          def snip(slot,key):
+              return '<div class="ad-slot" data-ad-slot="'+slot+'"><script>atOptions={\'key\':\''+key+'\',\'format\':\'iframe\',\'height\':90,\'width\':728,\'params\':{}};</script><script src="https://www.highperformanceformat.com/'+key+'/invoke.js"></script></div>'
+          stats={'header':0,'maker':0,'footer':0,'adsjs':0,'cleaned':0}
           for p in sorted(root.rglob('*.html')):
               rel=p.relative_to(root).as_posix()
-              if rel.startswith('.github/'): continue
+              if rel.startswith('.github/') or p.name.startswith('google'): continue
               t=p.read_text(encoding='utf-8',errors='ignore'); orig=t
-              for slot in ('header','maker','footer'):
-                  snip_pat=re.compile(r'<div class="ad-slot" data-ad-slot="'+slot+r'"><script>atOptions=.*?</script><script[^>]*></script></div>',re.S)
-                  ph_pat=re.compile(r'<div class="ad-slot" data-ad-slot="'+slot+r'"[^>]*>\s*Advertisement\s*</div>')
-                  sm=snip_pat.search(t); pm=ph_pat.search(t)
-                  if sm and pm:
-                      snip=sm.group(0)
-                      t=snip_pat.sub('',t,count=1)
-                      t=ph_pat.sub(lambda m: snip,t,count=1)
-                      moved[slot]+=1
-                  elif pm:
-                      t=ph_pat.sub('',t,count=1); removed[slot]+=1
+              for slot,key in keys.items():
+                  if key in t: continue
+                  s=snip(slot,key)
+                  ph=re.compile(r'<div[^>]*class="[^"]*ad-slot[^"]*"[^>]*data-ad-slot="'+slot+r'"[^>]*>.*?</div>',re.S|re.I)
+                  ph2=re.compile(r'<div[^>]*data-ad-slot="'+slot+r'"[^>]*>.*?</div>',re.S|re.I)
+                  if ph.search(t): t=ph.sub(lambda m:s,t,count=1)
+                  elif ph2.search(t): t=ph2.sub(lambda m:s,t,count=1)
+                  elif slot=='header': t=re.sub(r'(<body[^>]*>)',lambda m:m.group(1)+s,t,count=1,flags=re.I)
+                  elif slot=='maker':
+                      if '</main>' in t: t=t.replace('</main>',s+'</main>',1)
+                      elif '<footer' in t: t=re.sub(r'(<footer)',lambda m:s+m.group(1),t,count=1,flags=re.I)
+                      else: t=t.replace('</body>',s+'</body>',1)
+                  else: t=t.replace('</body>',s+'</body>',1)
+                  if key in t: stats[slot]+=1
+              t2=re.sub(r'<!--[^>]*(?:Adsterra|ad placeholder|Advertisement)[^>]*-->','',t,flags=re.I)
+              t2=re.sub(r'<div[^>]*class="[^"]*ad-slot[^"]*"[^>]*>\s*(?:Advertisement|Ad)?\s*</div>','',t2,flags=re.I)
+              if t2!=t: stats['cleaned']+=1; t=t2
+              if 'ads.js' not in t and '</body>' in t:
+                  depth=len(p.relative_to(root).parts)-1
+                  src=('../'*depth)+'ads.js'
+                  t=t.replace('</body>','<script src="'+src+'" defer></script></body>',1); stats['adsjs']+=1
               if t!=orig: p.write_text(t,encoding='utf-8')
-          print('moved into placeholder',moved)
-          print('removed orphan placeholder',removed)
+          print('stats',stats)
           for slot,key in keys.items():
-              n=sum(1 for p in root.rglob('*.html') if key in p.read_text(encoding='utf-8',errors='ignore'))
-              print(slot,'pages with key',n)
-          ph=sum(p.read_text(encoding='utf-8',errors='ignore').count('>Advertisement</div>') for p in root.rglob('*.html'))
-          print('remaining Advertisement placeholders',ph)
-          print('total files',sum(1 for p in root.rglob('*') if p.is_file() and '.git' not in p.parts))
+              print(slot,'pages',sum(1 for p in root.rglob('*.html') if key in p.read_text(encoding='utf-8',errors='ignore')))
+          print('ads.js refs',sum(1 for p in root.rglob('*.html') if 'ads.js' in p.read_text(encoding='utf-8',errors='ignore')))
+          print('placeholder Advertisement divs',sum(p.read_text(encoding='utf-8',errors='ignore').count('>Advertisement</div>') for p in root.rglob('*.html')))
+          idx=root.joinpath('index.html').read_text(encoding='utf-8',errors='ignore')
+          for w in ["Mother's Day","Father's Day","Sister's Day",'Mothers Day','Fathers Day','Sisters Day']:
+              print(w, w in idx)
+          print('html files',len(list(root.rglob('*.html'))))
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git status --short | head -n 50
-          git commit -m "Move Adsterra code into ad placeholders" || echo "no changes"
+          git status --short | head -n 100
+          git commit -m "Deploy birthday-card-maker-site.zip with Adsterra ads restored" || echo "no changes"
           git push origin main
