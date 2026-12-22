@@ -1,0 +1,43 @@
+name: Deploy premium cards to ready
+
+on:
+  push:
+    paths:
+      - premium_cards_deploy.zip
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Overwrite ready images from zip
+        run: |
+          set -euo pipefail
+          test -f premium_cards_deploy.zip
+          rm -rf /tmp/premium
+          mkdir -p /tmp/premium
+          unzip -o -q premium_cards_deploy.zip -d /tmp/premium
+          echo "Zip contents:"
+          find /tmp/premium -type f | sort
+          mapfile -t imgs < <(find /tmp/premium -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) | sort)
+          echo "Image count: ${#imgs[@]}"
+          if [ "${#imgs[@]}" -ne 38 ]; then echo "Expected exactly 38 images"; exit 1; fi
+          dupes=$(printf '%s\n' "${imgs[@]}" | xargs -n1 basename | sort | uniq -d)
+          if [ -n "$dupes" ]; then echo "Duplicate image names: $dupes"; exit 1; fi
+          for f in "${imgs[@]}"; do base=$(basename "$f"); if [ ! -f "ready/$base" ]; then echo "No same-name file in ready/: $base"; exit 1; fi; done
+          for f in "${imgs[@]}"; do cp -f "$f" "ready/$(basename "$f")"; done
+          rm premium_cards_deploy.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add ready premium_cards_deploy.zip
+          git status --porcelain
+          bad=$(git diff --cached --name-only | grep -vE '^(ready/[^/]+|premium_cards_deploy\.zip)$' || true)
+          if [ -n "$bad" ]; then echo "Refusing changes outside ready/: $bad"; exit 1; fi
+          echo "Changed ready files:"
+          git diff --cached --name-only | grep '^ready/' || true
+          git commit -m "Overwrite 38 premium card images in ready"
+          git push
