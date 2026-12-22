@@ -20,7 +20,7 @@ function run(){
   if(secs.length){secs.forEach(function(s){if(!nearAd(s,1))s.parentNode.insertBefore(makeUnit(),s.nextSibling);});}
   else if(main.children.length>2){var mid=main.children[Math.floor(main.children.length/2)];if(!nearAd(mid,-1))main.insertBefore(makeUnit(),mid);}
  }
- var panel=document.querySelector('.editor .panel');if(panel&&!panel.querySelector('.ad-editor')){var eu=makeUnit();eu.classList.add('ad-editor');eu.style.maxWidth='320px';eu.style.marginTop='14px';panel.appendChild(eu);}fitAll();setTimeout(fitAll,600);setTimeout(fitAll,2000); fitAll();setTimeout(fitAll,600);setTimeout(fitAll,2000);
+ document.querySelectorAll('.maker>.panel:first-of-type,.editor>.panel:first-of-type').forEach(function(panel){if(!panel.querySelector('.ad-editor')){var eu=makeUnit();eu.classList.add('ad-editor');eu.style.maxWidth='320px';eu.style.marginTop='14px';panel.appendChild(eu);}});fitAll();setTimeout(fitAll,600);setTimeout(fitAll,2000);setInterval(fitAll,1500); fitAll();setTimeout(fitAll,600);setTimeout(fitAll,2000);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run);else run();
 window.addEventListener('resize',fitAll);
